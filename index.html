@@ -1,0 +1,1484 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>HexConquest – Taktisches Weltkarten-Strategiespiel</title>
+
+    <!-- PWA Meta-Tags -->
+    <meta name="theme-color" content="#090d16">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="HexConquest">
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+
+    <!-- Google Font: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050810;
+            color: #e2e8f0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            user-select: none;
+        }
+
+        #map {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            background-color: #090d16;
+        }
+
+        /* Isolierter Dark-Mode-Filter NUR auf der OpenStreetMap-Tile-Ebene (zIndex: 200) */
+        .osm-dark .leaflet-tile-pane {
+            filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+        }
+
+        /* Garantierte Reihenfolge der Leaflet-Ebenen */
+        .leaflet-tile-pane {
+            z-index: 200 !important;
+        }
+
+        .leaflet-overlay-pane {
+            z-index: 400 !important;
+        }
+
+        .leaflet-hex-pane {
+            z-index: 450 !important;
+        }
+
+        .leaflet-marker-pane {
+            z-index: 600 !important;
+        }
+
+        /* Glassmorphism für taktische UI-Elemente */
+        .glass {
+            background: rgba(9, 13, 22, 0.84);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+        }
+
+        /* Dezente Scrollbar in Modals */
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+            border-radius: 999px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(0, 242, 255, 0.35);
+            border-radius: 999px;
+        }
+
+        /* Spieler-Marker Puls */
+        .player-pulse-dot {
+            position: relative;
+            width: 18px;
+            height: 18px;
+            border-radius: 9999px;
+            background: #00f2ff;
+            border: 3px solid #ffffff;
+            box-shadow: 0 0 18px rgba(0, 242, 255, 0.95);
+        }
+        .player-pulse-dot::after {
+            content: '';
+            position: absolute;
+            inset: -8px;
+            border-radius: 9999px;
+            border: 2px solid rgba(0, 242, 255, 0.65);
+            animation: pulseRing 2s ease-out infinite;
+        }
+
+        @keyframes pulseRing {
+            0% {
+                transform: scale(0.7);
+                opacity: 0.9;
+            }
+            100% {
+                transform: scale(1.9);
+                opacity: 0;
+            }
+        }
+
+        /* Leaflet Attribution kompakt und dunkel */
+        .leaflet-control-attribution {
+            background: rgba(9, 13, 22, 0.78) !important;
+            color: #94a3b8 !important;
+            font-size: 9px !important;
+            border-top-left-radius: 8px;
+        }
+        .leaflet-control-attribution a {
+            color: #00f2ff !important;
+        }
+    </style>
+</head>
+<body class="bg-[#050810] text-slate-200">
+
+    <!-- ==================== WELTKARTE (FULLSCREEN) ==================== -->
+    <div id="map" class="osm-dark"></div>
+
+    <!-- ==================== START- / LOGIN-OVERLAY ==================== -->
+    <div id="login-overlay" class="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md">
+        <div class="glass border border-cyan-500/40 rounded-3xl p-6 sm:p-8 w-full max-w-md shadow-[0_0_50px_rgba(0,242,255,0.18)]">
+            <div class="flex flex-col items-center text-center mb-5">
+                <div class="w-16 h-16 rounded-2xl bg-cyan-500/15 border border-cyan-400/50 flex items-center justify-center mb-3 shadow-[0_0_25px_rgba(0,242,255,0.3)]">
+                    <svg class="w-10 h-10" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <polygon points="50,6 90,29 90,71 50,94 10,71 10,29" fill="rgba(0,242,255,0.18)" stroke="#00f2ff" stroke-width="6" stroke-linejoin="round"/>
+                        <polygon points="50,28 70,40 70,60 50,72 30,60 30,40" fill="#00f2ff"/>
+                    </svg>
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-white">
+                    HEX<span class="text-[#00f2ff]">CONQUEST</span>
+                </h1>
+                <p class="text-xs sm:text-sm text-slate-400 mt-1">
+                    Erobere die echte Weltkarte – Hexagon für Hexagon.
+                </p>
+            </div>
+
+            <div class="space-y-3">
+                <div>
+                    <label for="input-player-name" class="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">Kommandanten-Name</label>
+                    <input id="input-player-name" type="text" maxlength="24" placeholder="z. B. ShadowWolf"
+                        class="w-full px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-[#00f2ff] focus:outline-none text-sm text-white">
+                </div>
+
+                <button id="btn-start-guest" type="button"
+                    class="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-cyan-500/25 transition active:scale-95">
+                    <i class="fa-solid fa-play mr-2"></i>Jetzt spielen
+                </button>
+
+                <button id="btn-google-login-overlay" type="button"
+                    class="w-full py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-sm flex items-center justify-center gap-2.5 shadow-md transition active:scale-95">
+                    <i class="fa-brands fa-google text-red-500"></i>
+                    <span>Mit Google anmelden</span>
+                </button>
+
+                <button id="btn-install-pwa-overlay" type="button"
+                    class="w-full py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/40 text-cyan-300 font-semibold text-xs flex items-center justify-center gap-2 transition active:scale-95">
+                    <i class="fa-solid fa-download"></i>
+                    <span>App installieren (PWA)</span>
+                </button>
+            </div>
+
+            <p id="overlay-auth-note" class="text-[11px] text-slate-400 text-center mt-3 leading-relaxed">
+                Alle Fortschritte werden lokal gespeichert. Mit Google Login erfolgt zusätzlich ein Cloud-Sync.
+            </p>
+            <div class="text-center mt-2">
+                <button id="btn-open-legal-overlay" type="button"
+                    class="text-[11px] text-slate-400 hover:text-[#00f2ff] underline underline-offset-2 transition">
+                    Impressum / Datenschutz
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== OBEN LINKS: SPIELER-HUD & LIVE-DEBUG ==================== -->
+    <div class="fixed top-2 left-2 z-[500] flex flex-col gap-1.5 max-w-[60vw] sm:max-w-xs pointer-events-auto">
+        <div class="glass border border-slate-700/80 rounded-2xl px-3 py-2 flex items-center gap-2.5 shadow-xl">
+            <img id="hud-avatar" src="https://placehold.co/64x64/0f172a/00f2ff?text=HC" alt="Avatar"
+                class="w-9 h-9 rounded-xl border border-cyan-400/50 object-cover shrink-0">
+            <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5">
+                    <span id="hud-name" class="text-xs sm:text-sm font-bold text-white truncate">Kommandant</span>
+                    <span id="hud-alliance-badge" class="w-2.5 h-2.5 rounded-full bg-cyan-400 shrink-0" title="Allianz"></span>
+                </div>
+                <div class="flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-300 font-semibold">
+                    <span class="text-[#00f2ff]"><i class="fa-solid fa-star mr-0.5"></i><span id="hud-xp">0</span> XP</span>
+                    <span class="text-emerald-400"><i class="fa-solid fa-hexagon-nodes mr-0.5"></i><span id="hud-hex-count">0</span> Felder</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="glass border border-slate-700/70 rounded-xl px-2.5 py-1 text-[10px] font-semibold text-slate-300 flex items-center gap-2 shadow-lg w-fit">
+            <i class="fa-solid fa-layer-group text-[#00f2ff]"></i>
+            <span id="hud-debug">Hex-Felder: 0 | Zoom: 14</span>
+        </div>
+
+        <div id="zoom-hint" class="hidden glass border border-amber-500/50 rounded-xl px-2.5 py-1 text-[10px] font-semibold text-amber-300 shadow-lg w-fit">
+            <i class="fa-solid fa-magnifying-glass-plus mr-1"></i>Bitte auf Zoom 10+ heranzoomen
+        </div>
+    </div>
+
+    <!-- ==================== OBEN RECHTS: STEUERUNG & ACCOUNT ==================== -->
+    <div class="fixed top-2 right-2 z-[500] flex flex-col items-end gap-1.5 pointer-events-auto">
+        <div class="flex items-center gap-1.5 flex-wrap justify-end">
+            <button id="btn-toggle-gps" type="button"
+                class="glass border border-slate-700/80 hover:border-emerald-400 rounded-xl px-2.5 py-1.5 text-[10px] sm:text-[11px] font-bold text-slate-200 flex items-center gap-1.5 shadow-lg transition active:scale-95">
+                <i class="fa-solid fa-location-crosshairs text-emerald-400"></i>
+                <span id="label-gps-status">Live-GPS: AUS</span>
+            </button>
+
+            <button id="btn-toggle-test-move" type="button"
+                class="glass border border-slate-700/80 hover:border-amber-400 rounded-xl px-2.5 py-1.5 text-[10px] sm:text-[11px] font-bold text-slate-200 flex items-center gap-1.5 shadow-lg transition active:scale-95">
+                <i class="fa-solid fa-person-walking text-amber-400"></i>
+                <span id="label-test-move">Test-Modus: AUS</span>
+            </button>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+            <button id="btn-toggle-map-style" type="button"
+                class="glass border border-slate-700/80 hover:border-cyan-400 rounded-xl px-2.5 py-1.5 text-[10px] sm:text-[11px] font-bold text-cyan-300 flex items-center gap-1.5 shadow-lg transition active:scale-95">
+                <i class="fa-solid fa-moon"></i>
+                <span id="label-map-style">OSM Dunkel</span>
+            </button>
+
+            <button id="btn-auth-action" type="button"
+                class="glass border border-slate-700/80 hover:border-white rounded-xl px-2.5 py-1.5 text-[10px] sm:text-[11px] font-bold text-white flex items-center gap-1.5 shadow-lg transition active:scale-95">
+                <i class="fa-brands fa-google text-red-400"></i>
+                <span id="label-auth-action">Login</span>
+            </button>
+        </div>
+
+        <div id="hud-sync-status" class="glass border border-slate-800 rounded-lg px-2 py-0.5 text-[9px] text-slate-400 font-medium hidden">
+            Lokal gespeichert
+        </div>
+    </div>
+
+    <!-- ==================== UNTEN LINKS: GPS-KOORDINATEN ==================== -->
+    <div class="fixed bottom-20 left-2 z-[500] glass border border-slate-700/70 rounded-xl px-3 py-1.5 text-[10px] sm:text-[11px] text-slate-300 shadow-lg pointer-events-auto">
+        <div class="flex items-center gap-2">
+            <i class="fa-solid fa-satellite-dish text-[#00f2ff]"></i>
+            <span id="hud-coords">53.3775° N, 10.7285° E</span>
+            <span id="hud-accuracy" class="text-emerald-300 font-semibold hidden">±0m</span>
+        </div>
+    </div>
+
+    <!-- ==================== UNTEN RECHTS: PWA & IMPRESSUM ==================== -->
+    <div class="fixed bottom-20 right-2 z-[500] flex items-center gap-1.5 pointer-events-auto">
+        <button id="btn-install-pwa-hud" type="button" title="Als App installieren"
+            class="glass border border-cyan-500/40 hover:border-cyan-400 rounded-xl px-2.5 py-1.5 text-[10px] sm:text-[11px] font-semibold text-cyan-300 flex items-center gap-1.5 shadow-lg transition active:scale-95">
+            <i class="fa-solid fa-download"></i>
+            <span class="hidden sm:inline">App installieren</span>
+        </button>
+        <button id="btn-open-legal-hud" type="button"
+            class="glass border border-slate-700/70 hover:border-slate-500 rounded-xl px-2.5 py-1.5 text-[10px] sm:text-[11px] font-semibold text-slate-300 hover:text-white shadow-lg transition active:scale-95">
+            Impressum / Datenschutz
+        </button>
+    </div>
+
+    <!-- ==================== UNTERE AKTIONSLEISTE ==================== -->
+    <div class="fixed bottom-3 left-1/2 -translate-x-1/2 z-[500] glass border border-slate-700/80 rounded-2xl p-1.5 flex items-center gap-1.5 sm:gap-2 shadow-2xl pointer-events-auto max-w-[96vw]">
+        <button id="btn-center-player" type="button"
+            class="px-3 py-2 rounded-xl hover:bg-slate-800/90 text-cyan-300 text-xs font-bold flex flex-col items-center gap-0.5 transition active:scale-95 min-w-[64px]">
+            <i class="fa-solid fa-crosshairs text-sm"></i>
+            <span class="text-[10px]">Position</span>
+        </button>
+        <button id="btn-open-upgrades" type="button"
+            class="px-3 py-2 rounded-xl hover:bg-slate-800/90 text-emerald-300 text-xs font-bold flex flex-col items-center gap-0.5 transition active:scale-95 min-w-[64px]">
+            <i class="fa-solid fa-angles-up text-sm"></i>
+            <span class="text-[10px]">Upgrades</span>
+        </button>
+        <button id="btn-open-alliance" type="button"
+            class="px-3 py-2 rounded-xl hover:bg-slate-800/90 text-violet-300 text-xs font-bold flex flex-col items-center gap-0.5 transition active:scale-95 min-w-[64px]">
+            <i class="fa-solid fa-shield-halved text-sm"></i>
+            <span class="text-[10px]">Allianz</span>
+        </button>
+        <button id="btn-open-leaderboard" type="button"
+            class="px-3 py-2 rounded-xl hover:bg-slate-800/90 text-amber-300 text-xs font-bold flex flex-col items-center gap-0.5 transition active:scale-95 min-w-[64px]">
+            <i class="fa-solid fa-trophy text-sm"></i>
+            <span class="text-[10px]">Rangliste</span>
+        </button>
+    </div>
+
+    <!-- ==================== TOAST BENACHRICHTIGUNG ==================== -->
+    <div id="toast-container" class="fixed top-20 left-1/2 -translate-x-1/2 z-[1300] flex flex-col items-center gap-2 pointer-events-none w-[90vw] max-w-sm"></div>
+
+    <!-- ==================== KAMPF-MODAL ==================== -->
+    <div id="battle-modal" class="hidden fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+        <div class="glass border border-cyan-500/50 rounded-3xl p-5 sm:p-6 w-full max-w-md shadow-[0_0_40px_rgba(0,242,255,0.2)]">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-lg font-extrabold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-swords text-[#00f2ff]"></i>Sektor-Gefecht
+                </h2>
+                <button id="btn-close-battle" type="button" class="text-slate-400 hover:text-white p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 mb-4 text-xs space-y-1.5">
+                <div class="flex justify-between">
+                    <span class="text-slate-400">Sektor-ID:</span>
+                    <span id="battle-hex-id" class="font-mono text-cyan-300">0:0</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-slate-400">Besitzer:</span>
+                    <span id="battle-owner" class="font-bold text-white">Neutral</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-slate-400">Allianz:</span>
+                    <span id="battle-alliance" class="font-bold text-slate-300">Keine</span>
+                </div>
+            </div>
+
+            <!-- Kämpfer-Balken -->
+            <div class="space-y-3 mb-4">
+                <div>
+                    <div class="flex justify-between text-xs font-bold mb-1">
+                        <span class="text-[#00f2ff]">Du (Angriff: <span id="battle-player-atk">10</span>)</span>
+                        <span id="battle-player-hp-text" class="text-white">100 / 100</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="battle-player-hp-bar" class="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-300" style="width: 100%"></div>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex justify-between text-xs font-bold mb-1">
+                        <span class="text-rose-400">Sektor-Verteidigung (Schild: <span id="battle-enemy-def">5</span>)</span>
+                        <span id="battle-enemy-hp-text" class="text-white">60 / 60</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="battle-enemy-hp-bar" class="h-full bg-gradient-to-r from-rose-500 to-amber-500 transition-all duration-300" style="width: 100%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="battle-log" class="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 h-24 overflow-y-auto custom-scroll text-[11px] text-slate-300 space-y-1 mb-4">
+                <div>Bereit zum Angriff! Klicke auf „Angreifen“, um den Sektor einzunehmen.</div>
+            </div>
+
+            <div class="flex gap-2">
+                <button id="btn-execute-attack" type="button"
+                    class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-extrabold text-sm shadow-lg transition active:scale-95">
+                    <i class="fa-solid fa-bolt mr-1"></i>Angreifen
+                </button>
+                <button id="btn-retreat-battle" type="button"
+                    class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm transition active:scale-95">
+                    Rückzug
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== PANEL-MODAL (UPGRADES / ALLIANZ / RANGLISTE) ==================== -->
+    <div id="panel-modal" class="hidden fixed inset-0 z-[1050] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+        <div class="glass border border-slate-600/60 rounded-3xl p-5 sm:p-6 w-full max-w-md max-h-[82vh] flex flex-col shadow-2xl">
+            <div class="flex items-center justify-between mb-4 pb-2 border-b border-slate-800">
+                <h2 id="panel-title" class="text-base font-extrabold text-white flex items-center gap-2">Panel</h2>
+                <button id="btn-close-panel" type="button" class="text-slate-400 hover:text-white p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            <div id="panel-content" class="custom-scroll overflow-y-auto space-y-3 pr-1"></div>
+        </div>
+    </div>
+
+    <!-- ==================== IMPRESSUM & DATENSCHUTZ OVERLAY ==================== -->
+    <div id="legal-modal" class="hidden fixed inset-0 z-[1250] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+        <div class="glass border border-slate-600/70 rounded-3xl p-5 sm:p-6 w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl">
+            <div class="flex items-center justify-between mb-3 pb-3 border-b border-slate-800">
+                <h2 class="text-base font-extrabold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-scale-balanced text-[#00f2ff]"></i>Impressum &amp; Datenschutz
+                </h2>
+                <button id="btn-close-legal" type="button" class="text-slate-400 hover:text-white p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <!-- Tabs -->
+            <div class="flex gap-2 mb-3">
+                <button id="tab-btn-impressum" type="button"
+                    class="flex-1 py-2 rounded-xl text-xs font-bold bg-cyan-500/20 border border-cyan-400/60 text-cyan-200 transition">
+                    Impressum
+                </button>
+                <button id="tab-btn-datenschutz" type="button"
+                    class="flex-1 py-2 rounded-xl text-xs font-bold bg-slate-900/70 border border-slate-700 text-slate-400 hover:text-white transition">
+                    Datenschutz
+                </button>
+            </div>
+
+            <div class="custom-scroll overflow-y-auto space-y-3 pr-1 text-xs sm:text-sm text-slate-300 leading-relaxed">
+                <!-- Impressum Tab -->
+                <div id="tab-content-impressum" class="space-y-3">
+                    <section class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
+                        <h3 class="text-sm font-bold text-white mb-2">Angaben gemäß § 5 TMG</h3>
+                        <p>
+                            <strong class="text-[#00f2ff]">Christian Stebens</strong><br>
+                            Bahnhofstraße 56<br>
+                            19258 Boizenburg<br>
+                            Deutschland
+                        </p>
+                        <p class="mt-3">
+                            <strong class="text-white">Kontakt:</strong><br>
+                            E-Mail: <a href="mailto:Mikeshinodahey@googlemail.com" class="text-[#00f2ff] hover:underline">Mikeshinodahey@googlemail.com</a>
+                        </p>
+                    </section>
+                    <section class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
+                        <h3 class="text-sm font-bold text-white mb-1">Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV</h3>
+                        <p>Christian Stebens, Bahnhofstraße 56, 19258 Boizenburg</p>
+                    </section>
+                </div>
+
+                <!-- Datenschutz Tab -->
+                <div id="tab-content-datenschutz" class="hidden space-y-3">
+                    <section class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+                        <h3 class="text-sm font-bold text-white">Verantwortlicher</h3>
+                        <p>
+                            Christian Stebens<br>
+                            Bahnhofstraße 56, 19258 Boizenburg<br>
+                            E-Mail: <a href="mailto:Mikeshinodahey@googlemail.com" class="text-[#00f2ff] hover:underline">Mikeshinodahey@googlemail.com</a>
+                        </p>
+                    </section>
+                    <section class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
+                        <h3 class="text-sm font-bold text-white mb-1">Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV</h3>
+                        <p>Christian Stebens, [Straße Hausnummer], [PLZ Ort]</p>
+                    </section>
+                </div>
+
+                <!-- Datenschutz Tab -->
+                <div id="tab-content-datenschutz" class="hidden space-y-3">
+                    <section class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+                        <h3 class="text-sm font-bold text-white">Verantwortlicher</h3>
+                        <p>
+                            Christian Stebens<br>
+                            E-Mail: <a href="mailto:Mikeshinodahey@googlemail.com" class="text-[#00f2ff] hover:underline">Mikeshinodahey@googlemail.com</a>
+                        </p>
+                    </section>
+
+                    <section class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+                        <h3 class="text-sm font-bold text-white">1. OpenStreetMap-Kartenkacheln</h3>
+                        <p>
+                            Diese App lädt Kartenmaterial von den Servern von OpenStreetMap (<span class="font-mono text-cyan-300">tile.openstreetmap.org</span>). Dabei wird deine IP-Adresse aus technischen Gründen an OpenStreetMap übertragen.
+                        </p>
+
+                        <h3 class="text-sm font-bold text-white pt-1">2. Google Login &amp; Firebase</h3>
+                        <p>
+                            Bei optionaler Anmeldung über Google (Firebase Authentication) sowie bei der Cloud-Synchronisation (Cloud Firestore) werden dein Anzeigename, deine E-Mail-Adresse, dein Profilbild-Link und dein Spielfortschritt auf Servern von Google/Firebase verarbeitet.
+                        </p>
+
+                        <h3 class="text-sm font-bold text-white pt-1">3. Lokaler Speicher (localStorage)</h3>
+                        <p>
+                            Um deinen Spielstand (Name, Allianz, XP, Upgrades, eroberte Hexagons, Kartenposition, Zoom, Kartenstil und Modus) nach einem Neuladen zu erhalten, speichert die App diese Daten lokal in deinem Browser.
+                        </p>
+
+                        <h3 class="text-sm font-bold text-white pt-1">4. Freiwillige GPS-Ortung (watchPosition)</h3>
+                        <p>
+                            Die Standortabfrage über die Geolocation-API des Browsers erfolgt nur auf ausdrücklichen Wunsch und nach deiner Freigabe. Deine Live-Koordinaten werden ausschließlich für das Spielfeld und den Einnehm-Radius verwendet. Du kannst das Tracking jederzeit im HUD deaktivieren oder den Test-Modus nutzen.
+                        </p>
+                    </section>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== HAUPTLOGIK (MODUL, KEINE INLINE-HANDLER) ==================== -->
+    <script type="module">
+        // ==================== KONSTANTEN & ALLIANZEN ====================
+        const STORAGE_KEY = 'hexconquest_save_v3';
+        const DEFAULT_LAT = 53.3775; // Norddeutschland (Raum Boizenburg / Hamburg)
+        const DEFAULT_LNG = 10.7285;
+        const DEFAULT_ZOOM = 14;
+        const HEX_MIN_ZOOM = 10;
+        const HEX_SIZE_DEG = 0.0022; // Größe eines Hexagons in Grad (~240m)
+
+        const ALLIANCES = [
+            { id: 'nord', name: 'Nord-Wächter', color: '#00f2ff', desc: 'Starke Defensive & Küstenkontrolle' },
+            { id: 'cyber', name: 'Cyber-Legion', color: '#a855f7', desc: 'Schnelle Angriffe & Tech-Fokus' },
+            { id: 'vanguard', name: 'Vanguard', color: '#10b981', desc: 'Expansive Taktiker mit hohem Tempo' },
+            { id: 'free', name: 'Freie Wanderer', color: '#f59e0b', desc: 'Unabhängige Einzelkämpfer weltweit' }
+        ];
+
+        const MOCK_PLAYERS = [
+            { name: 'NordFalke', alliance: 'nord', xp: 42, hexCount: 38 },
+            { name: 'ValkyrieX', alliance: 'cyber', xp: 37, hexCount: 31 },
+            { name: 'ElbeScout', alliance: 'vanguard', xp: 29, hexCount: 25 },
+            { name: 'IronHex', alliance: 'free', xp: 18, hexCount: 16 }
+        ];
+
+        // ==================== ZUSTAND ====================
+        const state = {
+            sessionActive: false,
+            uid: null,
+            isGoogleUser: false,
+            playerName: 'Kommandant',
+            avatar: 'https://placehold.co/64x64/0f172a/00f2ff?text=HC',
+            allianceId: 'nord',
+            xp: 0,
+            upgrades: {
+                radiusLevel: 1,   // Einnehm-Radius in Metern
+                weaponLevel: 1,   // Angriffsstärke
+                defenseLevel: 1   // Schild/Verteidigung für eigene Felder
+            },
+            pos: { lat: DEFAULT_LAT, lng: DEFAULT_LNG },
+            mapCenter: { lat: DEFAULT_LAT, lng: DEFAULT_LNG },
+            zoom: DEFAULT_ZOOM,
+            darkMap: true,
+            isLiveGPS: false,
+            testMoveMode: false,
+            accuracy: null,
+            hexes: {} // key -> { owner, allianceId, defense, hp }
+        };
+
+        // Laufzeit-Referenzen
+        let map = null;
+        let hexPane = null;
+        let hexLayerGroup = null;
+        let playerMarker = null;
+        let radiusCircle = null;
+        let gpsWatchId = null;
+        let deferredInstallPrompt = null;
+
+        // Kampf-Zustand
+        let activeBattle = null;
+
+        // Firebase-Referenzen (optional, mit Fallback auf lokalen Betrieb)
+        let fbAuth = null;
+        let fbDb = null;
+        let fbModules = null;
+
+        // ==================== HELFER ====================
+        function getAllianceById(id) {
+            return ALLIANCES.find(a => a.id === id) || ALLIANCES[0];
+        }
+
+        function getCaptureRadiusMeters() {
+            return 250 + (state.upgrades.radiusLevel - 1) * 140;
+        }
+
+        function getPlayerAttack() {
+            return 18 + (state.upgrades.weaponLevel - 1) * 7;
+        }
+
+        function getPlayerDefenseBonus() {
+            return 8 + (state.upgrades.defenseLevel - 1) * 5;
+        }
+
+        function getMyHexCount() {
+            return Object.values(state.hexes).filter(h => h.owner === state.playerName).length;
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'border-cyan-500/50 text-cyan-200',
+                success: 'border-emerald-500/60 text-emerald-200',
+                warn: 'border-amber-500/60 text-amber-200',
+                error: 'border-rose-500/60 text-rose-200'
+            };
+            toast.className = `glass border ${colors[type] || colors.info} rounded-xl px-3.5 py-2 text-xs font-semibold shadow-xl transition-all duration-300 text-center`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-6px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function distanceMeters(lat1, lng1, lat2, lng2) {
+            const R = 6371000;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLng = (lng2 - lng1) * Math.PI / 180;
+            const a =
+                Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLng / 2) * Math.sin(dLng / 2);
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        // ==================== PERSISTENZ (LOCALSTORAGE + OPTIONAL CLOUD) ====================
+        function saveState() {
+            try {
+                const payload = {
+                    playerName: state.playerName,
+                    avatar: state.avatar,
+                    allianceId: state.allianceId,
+                    xp: state.xp,
+                    upgrades: state.upgrades,
+                    pos: state.pos,
+                    mapCenter: map ? { lat: map.getCenter().lat, lng: map.getCenter().lng } : state.mapCenter,
+                    zoom: map ? map.getZoom() : state.zoom,
+                    darkMap: state.darkMap,
+                    isLiveGPS: state.isLiveGPS,
+                    testMoveMode: state.testMoveMode,
+                    hexes: state.hexes
+                };
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+                updateSyncBadge(state.isGoogleUser ? 'Cloud & Lokal gespeichert' : 'Lokal gespeichert');
+            } catch (err) {
+                console.warn('Speichern fehlgeschlagen:', err);
+            }
+            if (state.isGoogleUser && state.uid) {
+                syncToCloud();
+            }
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const data = JSON.parse(raw);
+                if (data.playerName) state.playerName = data.playerName;
+                if (data.avatar) state.avatar = data.avatar;
+                if (data.allianceId) state.allianceId = data.allianceId;
+                if (typeof data.xp === 'number') state.xp = data.xp;
+                if (data.upgrades) state.upgrades = { ...state.upgrades, ...data.upgrades };
+                if (data.pos && typeof data.pos.lat === 'number') state.pos = data.pos;
+                if (data.mapCenter && typeof data.mapCenter.lat === 'number') state.mapCenter = data.mapCenter;
+                if (typeof data.zoom === 'number') state.zoom = data.zoom;
+                if (typeof data.darkMap === 'boolean') state.darkMap = data.darkMap;
+                if (typeof data.isLiveGPS === 'boolean') state.isLiveGPS = data.isLiveGPS;
+                if (typeof data.testMoveMode === 'boolean') state.testMoveMode = data.testMoveMode;
+                if (data.hexes && typeof data.hexes === 'object') state.hexes = data.hexes;
+            } catch (err) {
+                console.warn('Laden fehlgeschlagen:', err);
+            }
+        }
+
+        function updateSyncBadge(text) {
+            const el = document.getElementById('hud-sync-status');
+            if (!el) return;
+            el.textContent = text;
+            el.classList.remove('hidden');
+        }
+
+        // ==================== FIREBASE (GOOGLE LOGIN + FIRESTORE) ====================
+        async function initFirebase() {
+            try {
+                if (typeof __firebase_config === 'undefined') {
+                    return; // Kein Firebase-Config vorhanden -> nahtloser lokaler Betrieb
+                }
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const appMod = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js');
+                const authMod = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js');
+                const fsMod = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+
+                const app = appMod.initializeApp(firebaseConfig);
+                fbAuth = authMod.getAuth(app);
+                fbDb = fsMod.getFirestore(app);
+                fbModules = { authMod, fsMod };
+
+                authMod.onAuthStateChanged(fbAuth, (user) => {
+                    if (user && !user.isAnonymous) {
+                        state.uid = user.uid;
+                        state.isGoogleUser = true;
+                        state.playerName = user.displayName || state.playerName;
+                        state.avatar = user.photoURL || state.avatar;
+                        updateHUD();
+                        loadFromCloud();
+                    }
+                });
+            } catch (err) {
+                console.warn('Firebase-Initialisierung übersprungen (Lokal-Modus aktiv):', err);
+            }
+        }
+
+        async function handleGoogleLogin() {
+            if (!fbAuth || !fbModules) {
+                showToast('Cloud-Login nicht konfiguriert – spiele nahtlos im Lokal-Modus weiter.', 'warn');
+                return;
+            }
+            try {
+                const provider = new fbModules.authMod.GoogleAuthProvider();
+                const result = await fbModules.authMod.signInWithPopup(fbAuth, provider);
+                const user = result.user;
+                state.uid = user.uid;
+                state.isGoogleUser = true;
+                state.playerName = user.displayName || state.playerName;
+                state.avatar = user.photoURL || state.avatar;
+                showToast(`Willkommen, ${state.playerName}!`, 'success');
+                saveState();
+                updateHUD();
+                if (!state.sessionActive) startGameSession();
+            } catch (err) {
+                console.warn('Google Login Fehler:', err);
+                showToast('Google Login abgebrochen oder Domain nicht freigeschaltet.', 'error');
+            }
+        }
+
+        async function handleAuthButton() {
+            if (state.isGoogleUser && fbAuth && fbModules) {
+                try {
+                    await fbModules.authMod.signOut(fbAuth);
+                    state.isGoogleUser = false;
+                    state.uid = null;
+                    showToast('Erfolgreich abgemeldet (lokaler Spielstand bleibt erhalten).', 'info');
+                    updateHUD();
+                } catch (err) {
+                    console.warn('Abmelden fehlgeschlagen:', err);
+                }
+            } else {
+                await handleGoogleLogin();
+            }
+        }
+
+        async function syncToCloud() {
+            if (!fbDb || !fbModules || !state.uid) return;
+            try {
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                const userRef = fbModules.fsMod.doc(fbDb, 'artifacts', appId, 'users', state.uid, 'profile', 'save');
+                await fbModules.fsMod.setDoc(userRef, {
+                    playerName: state.playerName,
+                    allianceId: state.allianceId,
+                    xp: state.xp,
+                    upgrades: state.upgrades,
+                    hexes: state.hexes,
+                    updatedAt: Date.now()
+                }, { merge: true });
+            } catch (err) {
+                console.warn('Cloud-Sync Fehler:', err);
+            }
+        }
+
+        async function loadFromCloud() {
+            if (!fbDb || !fbModules || !state.uid) return;
+            try {
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                const userRef = fbModules.fsMod.doc(fbDb, 'artifacts', appId, 'users', state.uid, 'profile', 'save');
+                const snap = await fbModules.fsMod.getDoc(userRef);
+                if (snap.exists()) {
+                    const data = snap.data();
+                    if (typeof data.xp === 'number' && data.xp > state.xp) state.xp = data.xp;
+                    if (data.upgrades) state.upgrades = { ...state.upgrades, ...data.upgrades };
+                    if (data.hexes) state.hexes = { ...data.hexes, ...state.hexes };
+                    updateHUD();
+                    renderHexGrid();
+                    showToast('Cloud-Spielstand synchronisiert.', 'success');
+                }
+            } catch (err) {
+                console.warn('Cloud-Laden Fehler:', err);
+            }
+        }
+
+        // ==================== KARTE & EIGENE HEX-PANE ====================
+        function initMap() {
+            if (map) {
+                map.invalidateSize();
+                return;
+            }
+
+            map = L.map('map', {
+                center: [state.mapCenter.lat, state.mapCenter.lng],
+                zoom: state.zoom,
+                zoomControl: false,
+                attributionControl: true
+            });
+
+            // Eigene Pane für Hexagons garantiert ÜBER den OpenStreetMap-Tiles (zIndex: 200)
+            hexPane = map.createPane('hexPane');
+            hexPane.classList.add('leaflet-hex-pane');
+            hexPane.style.zIndex = '450';
+
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+            }).addTo(map);
+
+            hexLayerGroup = L.layerGroup({ pane: 'hexPane' }).addTo(map);
+
+            applyMapStyle();
+            updatePlayerMarker();
+            renderHexGrid();
+
+            map.on('moveend zoomend', () => {
+                state.mapCenter = { lat: map.getCenter().lat, lng: map.getCenter().lng };
+                state.zoom = map.getZoom();
+                renderHexGrid();
+                saveState();
+            });
+
+            map.on('click', (e) => {
+                if (state.testMoveMode) {
+                    setPlayerPosition(e.latlng.lat, e.latlng.lng, null);
+                    showToast('Test-Position versetzt.', 'info');
+                }
+            });
+        }
+
+        function applyMapStyle() {
+            const mapEl = document.getElementById('map');
+            const label = document.getElementById('label-map-style');
+            if (state.darkMap) {
+                mapEl.classList.add('osm-dark');
+                if (label) label.textContent = 'OSM Dunkel';
+            } else {
+                mapEl.classList.remove('osm-dark');
+                if (label) label.textContent = 'OSM Standard';
+            }
+        }
+
+        function setPlayerPosition(lat, lng, accuracy = null) {
+            state.pos = { lat, lng };
+            state.accuracy = accuracy;
+            updatePlayerMarker();
+            updateCoordsHUD();
+            renderHexGrid();
+            saveState();
+        }
+
+        function updatePlayerMarker() {
+            if (!map) return;
+
+            const icon = L.divIcon({
+                className: '',
+                html: '<div class="player-pulse-dot"></div>',
+                iconSize: [18, 18],
+                iconAnchor: [9, 9]
+            });
+
+            if (!playerMarker) {
+                playerMarker = L.marker([state.pos.lat, state.pos.lng], { icon, interactive: false }).addTo(map);
+            } else {
+                playerMarker.setLatLng([state.pos.lat, state.pos.lng]);
+            }
+
+            const radius = getCaptureRadiusMeters();
+            if (!radiusCircle) {
+                radiusCircle = L.circle([state.pos.lat, state.pos.lng], {
+                    radius,
+                    color: '#00f2ff',
+                    weight: 2,
+                    opacity: 0.85,
+                    fillColor: '#00f2ff',
+                    fillOpacity: 0.09,
+                    dashArray: '6, 6',
+                    interactive: false,
+                    pane: 'hexPane'
+                }).addTo(map);
+            } else {
+                radiusCircle.setLatLng([state.pos.lat, state.pos.lng]);
+                radiusCircle.setRadius(radius);
+            }
+        }
+
+        // ==================== HEXAGON-RASTER (POINTY-TOP) ====================
+        function getHexCorners(centerLat, centerLng, sizeDeg) {
+            const cosLat = Math.cos(centerLat * Math.PI / 180) || 0.6;
+            const corners = [];
+            for (let i = 0; i < 6; i++) {
+                const angle = (Math.PI / 180) * (60 * i - 30);
+                const dLat = sizeDeg * Math.sin(angle);
+                const dLng = (sizeDeg / cosLat) * Math.cos(angle);
+                corners.push([centerLat + dLat, centerLng + dLng]);
+            }
+            return corners;
+        }
+
+        function renderHexGrid() {
+            if (!map || !hexLayerGroup) return;
+            hexLayerGroup.clearLayers();
+
+            const zoom = map.getZoom();
+            const zoomHint = document.getElementById('zoom-hint');
+
+            if (zoom < HEX_MIN_ZOOM) {
+                zoomHint.classList.remove('hidden');
+                document.getElementById('hud-debug').textContent = `Hex-Felder: 0 | Zoom: ${zoom}`;
+                return;
+            }
+            zoomHint.classList.add('hidden');
+
+            const bounds = map.getBounds();
+            const sizeLat = HEX_SIZE_DEG;
+            const rowStep = sizeLat * 1.5;
+            const refLat = bounds.getCenter().lat;
+            const cosLat = Math.cos(refLat * Math.PI / 180) || 0.6;
+            const colStep = (Math.sqrt(3) * sizeLat) / cosLat;
+
+            const minRow = Math.floor(bounds.getSouth() / rowStep) - 1;
+            const maxRow = Math.ceil(bounds.getNorth() / rowStep) + 1;
+            const minCol = Math.floor(bounds.getWest() / colStep) - 1;
+            const maxCol = Math.ceil(bounds.getEast() / colStep) + 1;
+
+            const myRadius = getCaptureRadiusMeters();
+            let count = 0;
+            const MAX_HEXES = 380; // Performance-Schutz bei weitem Zoom
+
+            for (let row = minRow; row <= maxRow; row++) {
+                for (let col = minCol; col <= maxCol; col++) {
+                    if (count >= MAX_HEXES) break;
+
+                    const lat = row * rowStep;
+                    const offset = (row % 2 === 0) ? 0 : colStep / 2;
+                    const lng = col * colStep + offset;
+
+                    const key = `${row}:${col}`;
+                    const hexData = state.hexes[key];
+                    const dist = distanceMeters(state.pos.lat, state.pos.lng, lat, lng);
+                    const inRange = dist <= myRadius;
+
+                    let strokeColor = inRange ? '#00f2ff' : 'rgba(148,163,184,0.35)';
+                    let fillColor = inRange ? 'rgba(0,242,255,0.08)' : 'rgba(15,23,42,0.12)';
+                    let weight = inRange ? 1.8 : 1;
+
+                    if (hexData) {
+                        const ally = getAllianceById(hexData.allianceId);
+                        strokeColor = ally.color;
+                        fillColor = ally.color;
+                        weight = hexData.owner === state.playerName ? 2.4 : 1.6;
+                    }
+
+                    const poly = L.polygon(getHexCorners(lat, lng, sizeLat * 0.96), {
+                        pane: 'hexPane',
+                        color: strokeColor,
+                        weight,
+                        opacity: hexData ? 0.9 : (inRange ? 0.8 : 0.45),
+                        fillColor,
+                        fillOpacity: hexData ? (hexData.owner === state.playerName ? 0.34 : 0.24) : (inRange ? 0.1 : 0.05)
+                    });
+
+                    poly.on('click', (e) => {
+                        if (state.testMoveMode) return; // Im Test-Modus versetzt der Kartenklick die Position
+                        L.DomEvent.stopPropagation(e);
+                        onHexClicked(key, lat, lng, inRange);
+                    });
+
+                    poly.addTo(hexLayerGroup);
+                    count++;
+                }
+            }
+
+            document.getElementById('hud-debug').textContent = `Hex-Felder: ${count} | Zoom: ${zoom}`;
+        }
+
+        function onHexClicked(key, lat, lng, inRange) {
+            const hexData = state.hexes[key];
+            if (!inRange) {
+                showToast('Außerhalb deines Einnehm-Radius! Bewege dich näher heran oder aktiviere den Test-Modus.', 'warn');
+                return;
+            }
+            if (hexData && hexData.owner === state.playerName) {
+                showToast(`Dein eigener Sektor (${key}) • Verteidigung: ${hexData.defense}`, 'success');
+                return;
+            }
+            openBattleModal(key, hexData);
+        }
+
+        // ==================== LIVE-GPS TRACKING ====================
+        function startLiveGPS(silent = false) {
+            if (!navigator.geolocation) {
+                if (!silent) showToast('Geolocation wird von diesem Browser nicht unterstützt.', 'error');
+                state.isLiveGPS = false;
+                updateHUD();
+                return;
+            }
+
+            if (gpsWatchId !== null) {
+                navigator.geolocation.clearWatch(gpsWatchId);
+            }
+
+            state.isLiveGPS = true;
+            updateHUD();
+
+            gpsWatchId = navigator.geolocation.watchPosition(
+                (position) => {
+                    const { latitude, longitude, accuracy } = position.coords;
+                    setPlayerPosition(latitude, longitude, Math.round(accuracy));
+                    if (map && !state.testMoveMode) {
+                        map.panTo([latitude, longitude], { animate: true });
+                    }
+                },
+                (err) => {
+                    console.warn('GPS-Fehler:', err);
+                    state.isLiveGPS = false;
+                    updateHUD();
+                    if (!silent) showToast('GPS-Zugriff nicht möglich – Fallback-Position aktiv.', 'warn');
+                },
+                { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
+            );
+        }
+
+        function stopLiveGPS() {
+            if (gpsWatchId !== null) {
+                navigator.geolocation.clearWatch(gpsWatchId);
+                gpsWatchId = null;
+            }
+            state.isLiveGPS = false;
+            state.accuracy = null;
+            updateHUD();
+            updateCoordsHUD();
+            saveState();
+        }
+
+        // ==================== KAMPF-SYSTEM ====================
+        function openBattleModal(key, existingHex) {
+            const enemyMaxHp = existingHex ? 60 + existingHex.defense * 3 : 45;
+            const enemyDef = existingHex ? existingHex.defense : 4;
+            const ally = existingHex ? getAllianceById(existingHex.allianceId) : null;
+
+            activeBattle = {
+                key,
+                playerHp: 100,
+                playerMaxHp: 100,
+                enemyHp: enemyMaxHp,
+                enemyMaxHp,
+                enemyDef
+            };
+
+            document.getElementById('battle-hex-id').textContent = key;
+            document.getElementById('battle-owner').textContent = existingHex ? existingHex.owner : 'Neutral';
+            document.getElementById('battle-alliance').textContent = ally ? ally.name : 'Keine';
+            document.getElementById('battle-player-atk').textContent = getPlayerAttack();
+            document.getElementById('battle-enemy-def').textContent = enemyDef;
+            document.getElementById('battle-log').innerHTML = '<div>Bereit zum Angriff! Klicke auf „Angreifen“, um den Sektor einzunehmen.</div>';
+
+            updateBattleBars();
+            document.getElementById('battle-modal').classList.remove('hidden');
+        }
+
+        function updateBattleBars() {
+            if (!activeBattle) return;
+            const pPct = Math.max(0, (activeBattle.playerHp / activeBattle.playerMaxHp) * 100);
+            const ePct = Math.max(0, (activeBattle.enemyHp / activeBattle.enemyMaxHp) * 100);
+            document.getElementById('battle-player-hp-bar').style.width = `${pPct}%`;
+            document.getElementById('battle-enemy-hp-bar').style.width = `${ePct}%`;
+            document.getElementById('battle-player-hp-text').textContent = `${Math.max(0, activeBattle.playerHp)} / ${activeBattle.playerMaxHp}`;
+            document.getElementById('battle-enemy-hp-text').textContent = `${Math.max(0, activeBattle.enemyHp)} / ${activeBattle.enemyMaxHp}`;
+        }
+
+        function executeAttack() {
+            if (!activeBattle) return;
+            const logEl = document.getElementById('battle-log');
+
+            const dmgToEnemy = Math.max(8, getPlayerAttack() + Math.floor(Math.random() * 8) - Math.floor(activeBattle.enemyDef * 0.25));
+            activeBattle.enemyHp -= dmgToEnemy;
+
+            const line1 = document.createElement('div');
+            line1.className = 'text-cyan-300';
+            line1.textContent = `⚡ Du verursachst ${dmgToEnemy} Schaden!`;
+            logEl.appendChild(line1);
+
+            if (activeBattle.enemyHp <= 0) {
+                activeBattle.enemyHp = 0;
+                updateBattleBars();
+
+                state.hexes[activeBattle.key] = {
+                    owner: state.playerName,
+                    allianceId: state.allianceId,
+                    defense: getPlayerDefenseBonus(),
+                    hp: 100
+                };
+                state.xp += 1;
+
+                saveState();
+                updateHUD();
+                renderHexGrid();
+
+                showToast(`Sektor ${activeBattle.key} erobert! +1 XP`, 'success');
+                setTimeout(() => {
+                    document.getElementById('battle-modal').classList.add('hidden');
+                    activeBattle = null;
+                }, 450);
+                return;
+            }
+
+            const dmgToPlayer = Math.max(4, Math.floor(activeBattle.enemyDef * 0.8) + Math.floor(Math.random() * 6));
+            activeBattle.playerHp -= dmgToPlayer;
+
+            const line2 = document.createElement('div');
+            line2.className = 'text-rose-300';
+            line2.textContent = `🛡️ Gegenangriff verursacht ${dmgToPlayer} Schaden.`;
+            logEl.appendChild(line2);
+            logEl.scrollTop = logEl.scrollHeight;
+
+            if (activeBattle.playerHp <= 0) {
+                activeBattle.playerHp = 0;
+                updateBattleBars();
+                showToast('Rückzug erzwungen – verbessere deine Waffen mit XP!', 'error');
+                setTimeout(() => {
+                    document.getElementById('battle-modal').classList.add('hidden');
+                    activeBattle = null;
+                }, 600);
+                return;
+            }
+
+            updateBattleBars();
+        }
+
+        // ==================== PANELS: UPGRADES, ALLIANZ, RANGLISTE ====================
+        function openPanel(title, htmlBuilder) {
+            document.getElementById('panel-title').innerHTML = title;
+            const content = document.getElementById('panel-content');
+            content.innerHTML = '';
+            htmlBuilder(content);
+            document.getElementById('panel-modal').classList.remove('hidden');
+        }
+
+        function openUpgradesPanel() {
+            openPanel('<i class="fa-solid fa-angles-up text-emerald-400"></i>XP-Upgrades', (container) => {
+                const items = [
+                    {
+                        key: 'radiusLevel',
+                        title: 'Einnehm-Radius',
+                        desc: `Aktuell: ${getCaptureRadiusMeters()} m`,
+                        icon: 'fa-circle-dot',
+                        color: 'text-[#00f2ff]',
+                        cost: state.upgrades.radiusLevel * 2
+                    },
+                    {
+                        key: 'weaponLevel',
+                        title: 'Waffenstärke',
+                        desc: `Aktuell: ${getPlayerAttack()} Angriff`,
+                        icon: 'fa-bolt',
+                        color: 'text-rose-400',
+                        cost: state.upgrades.weaponLevel * 2
+                    },
+                    {
+                        key: 'defenseLevel',
+                        title: 'Feld-Verteidigung',
+                        desc: `Aktuell: ${getPlayerDefenseBonus()} Schild`,
+                        icon: 'fa-shield-halved',
+                        color: 'text-emerald-400',
+                        cost: state.upgrades.defenseLevel * 2
+                    }
+                ];
+
+                items.forEach(item => {
+                    const card = document.createElement('div');
+                    card.className = 'bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 flex items-center justify-between gap-3';
+
+                    const info = document.createElement('div');
+                    info.innerHTML = `
+                        <div class="text-sm font-bold text-white flex items-center gap-2">
+                            <i class="fa-solid ${item.icon} ${item.color}"></i>${item.title} (Lv. ${state.upgrades[item.key]})
+                        </div>
+                        <div class="text-xs text-slate-400 mt-0.5">${item.desc}</div>
+                    `;
+
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = `px-3 py-2 rounded-xl text-xs font-extrabold transition active:scale-95 shrink-0 ${
+                        state.xp >= item.cost
+                            ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                            : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                    }`;
+                    btn.textContent = `${item.cost} XP`;
+                    btn.addEventListener('click', () => {
+                        if (state.xp < item.cost) {
+                            showToast(`Du benötigst ${item.cost} XP.`, 'warn');
+                            return;
+                        }
+                        state.xp -= item.cost;
+                        state.upgrades[item.key] += 1;
+                        saveState();
+                        updateHUD();
+                        updatePlayerMarker();
+                        renderHexGrid();
+                        showToast(`${item.title} verbessert!`, 'success');
+                        openUpgradesPanel();
+                    });
+
+                    card.appendChild(info);
+                    card.appendChild(btn);
+                    container.appendChild(card);
+                });
+            });
+        }
+
+        function openAlliancePanel() {
+            openPanel('<i class="fa-solid fa-shield-halved text-violet-400"></i>Allianz wählen', (container) => {
+                ALLIANCES.forEach(ally => {
+                    const active = state.allianceId === ally.id;
+                    const card = document.createElement('div');
+                    card.className = `rounded-2xl p-3.5 border flex items-center justify-between gap-3 ${
+                        active ? 'bg-slate-800/90 border-cyan-400' : 'bg-slate-900/80 border-slate-800'
+                    }`;
+
+                    const info = document.createElement('div');
+                    info.innerHTML = `
+                        <div class="text-sm font-bold text-white flex items-center gap-2">
+                            <span class="w-3 h-3 rounded-full inline-block" style="background:${ally.color}"></span>
+                            ${ally.name}
+                        </div>
+                        <div class="text-xs text-slate-400 mt-0.5">${ally.desc}</div>
+                    `;
+
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = `px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 shrink-0 ${
+                        active ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50' : 'bg-slate-800 hover:bg-slate-700 text-white'
+                    }`;
+                    btn.textContent = active ? 'Aktiv' : 'Beitreten';
+                    btn.addEventListener('click', () => {
+                        state.allianceId = ally.id;
+                        // Eigene Felder farblich aktualisieren
+                        Object.values(state.hexes).forEach(h => {
+                            if (h.owner === state.playerName) h.allianceId = ally.id;
+                        });
+                        saveState();
+                        updateHUD();
+                        renderHexGrid();
+                        showToast(`Allianz gewechselt zu: ${ally.name}`, 'success');
+                        openAlliancePanel();
+                    });
+
+                    card.appendChild(info);
+                    card.appendChild(btn);
+                    container.appendChild(card);
+                });
+            });
+        }
+
+        function openLeaderboardPanel() {
+            openPanel('<i class="fa-solid fa-trophy text-amber-400"></i>Globale Rangliste', (container) => {
+                const list = [
+                    ...MOCK_PLAYERS,
+                    { name: state.playerName, alliance: state.allianceId, xp: state.xp, hexCount: getMyHexCount(), isMe: true }
+                ].sort((a, b) => b.xp - a.xp || b.hexCount - a.hexCount);
+
+                list.forEach((p, idx) => {
+                    const ally = getAllianceById(p.alliance);
+                    const row = document.createElement('div');
+                    row.className = `rounded-2xl p-3 border flex items-center justify-between ${
+                        p.isMe ? 'bg-cyan-500/15 border-cyan-400/60' : 'bg-slate-900/80 border-slate-800'
+                    }`;
+                    row.innerHTML = `
+                        <div class="flex items-center gap-3">
+                            <span class="w-6 text-center font-black text-sm ${idx < 3 ? 'text-amber-300' : 'text-slate-500'}">#${idx + 1}</span>
+                            <div>
+                                <div class="text-sm font-bold text-white flex items-center gap-1.5">
+                                    ${p.name} ${p.isMe ? '<span class="text-[10px] text-cyan-300">(Du)</span>' : ''}
+                                </div>
+                                <div class="text-[11px] font-semibold" style="color:${ally.color}">${ally.name}</div>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <div class="text-xs font-extrabold text-[#00f2ff]">${p.xp} XP</div>
+                            <div class="text-[10px] text-emerald-400">${p.hexCount} Felder</div>
+                        </div>
+                    `;
+                    container.appendChild(row);
+                });
+            });
+        }
+
+        // ==================== HUD UPDATE ====================
+        function updateHUD() {
+            document.getElementById('hud-name').textContent = state.playerName;
+            document.getElementById('hud-avatar').src = state.avatar;
+            document.getElementById('hud-xp').textContent = state.xp;
+            document.getElementById('hud-hex-count').textContent = getMyHexCount();
+
+            const ally = getAllianceById(state.allianceId);
+            document.getElementById('hud-alliance-badge').style.background = ally.color;
+            document.getElementById('hud-alliance-badge').title = ally.name;
+
+            document.getElementById('label-gps-status').textContent = state.isLiveGPS ? 'Live-GPS: AN' : 'Live-GPS: AUS';
+            document.getElementById('label-test-move').textContent = state.testMoveMode ? 'Test-Modus: AN' : 'Test-Modus: AUS';
+            document.getElementById('label-auth-action').textContent = state.isGoogleUser ? 'Abmelden' : 'Login';
+
+            updateCoordsHUD();
+        }
+
+        function updateCoordsHUD() {
+            const latDir = state.pos.lat >= 0 ? 'N' : 'S';
+            const lngDir = state.pos.lng >= 0 ? 'E' : 'W';
+            document.getElementById('hud-coords').textContent =
+                `${Math.abs(state.pos.lat).toFixed(4)}° ${latDir}, ${Math.abs(state.pos.lng).toFixed(4)}° ${lngDir}`;
+
+            const accEl = document.getElementById('hud-accuracy');
+            if (state.accuracy !== null) {
+                accEl.textContent = `±${state.accuracy}m`;
+                accEl.classList.remove('hidden');
+            } else {
+                accEl.classList.add('hidden');
+            }
+        }
+
+        function startGameSession() {
+            state.sessionActive = true;
+            document.getElementById('login-overlay').classList.add('hidden');
+            initMap();
+            updateHUD();
+            if (state.isLiveGPS) {
+                startLiveGPS(true);
+            }
+            saveState();
+        }
+
+        // ==================== PWA MANIFEST & INSTALLATION ====================
+        function initPWA() {
+            try {
+                const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#090d16"/><polygon points="256,56 436,160 436,352 256,456 76,352 76,160" fill="rgba(0,242,255,0.18)" stroke="#00f2ff" stroke-width="28" stroke-linejoin="round"/><polygon points="256,144 352,200 352,312 256,368 160,312 160,200" fill="#00f2ff"/></svg>`;
+                const iconDataUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgIcon)}`;
+
+                const manifest = {
+                    name: 'HexConquest',
+                    short_name: 'HexConquest',
+                    start_url: '.',
+                    display: 'standalone',
+                    theme_color: '#090d16',
+                    background_color: '#090d16',
+                    icons: [
+                        { src: iconDataUri, sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+                        { src: iconDataUri, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
+                    ]
+                };
+
+                const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+                const manifestUrl = URL.createObjectURL(manifestBlob);
+
+                const link = document.createElement('link');
+                link.rel = 'manifest';
+                link.href = manifestUrl;
+                document.head.appendChild(link);
+
+                const appleIcon = document.createElement('link');
+                appleIcon.rel = 'apple-touch-icon';
+                appleIcon.href = iconDataUri;
+                document.head.appendChild(appleIcon);
+            } catch (err) {
+                console.warn('PWA-Manifest konnte nicht erstellt werden:', err);
+            }
+
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault();
+                deferredInstallPrompt = e;
+            });
+
+            window.addEventListener('appinstalled', () => {
+                deferredInstallPrompt = null;
+                showToast('HexConquest wurde als App installiert!', 'success');
+            });
+        }
+
+        async function handleInstallPWA() {
+            if (deferredInstallPrompt) {
+                deferredInstallPrompt.prompt();
+                const { outcome } = await deferredInstallPrompt.userChoice;
+                if (outcome === 'accepted') deferredInstallPrompt = null;
+                return;
+            }
+            const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+            if (isIOS) {
+                showToast('iOS: Tippe auf „Teilen“ → „Zum Home-Bildschirm“', 'info');
+            } else {
+                showToast('Nutze das Browser-Menü → „App installieren“ / „Zum Startbildschirm“', 'info');
+            }
+        }
+
+        // ==================== IMPRESSUM / DATENSCHUTZ TABS ====================
+        function switchLegalTab(tab) {
+            const btnImp = document.getElementById('tab-btn-impressum');
+            const btnDat = document.getElementById('tab-btn-datenschutz');
+            const contentImp = document.getElementById('tab-content-impressum');
+            const contentDat = document.getElementById('tab-content-datenschutz');
+
+            if (tab === 'impressum') {
+                contentImp.classList.remove('hidden');
+                contentDat.classList.add('hidden');
+                btnImp.className = 'flex-1 py-2 rounded-xl text-xs font-bold bg-cyan-500/20 border border-cyan-400/60 text-cyan-200 transition';
+                btnDat.className = 'flex-1 py-2 rounded-xl text-xs font-bold bg-slate-900/70 border border-slate-700 text-slate-400 hover:text-white transition';
+            } else {
+                contentImp.classList.add('hidden');
+                contentDat.classList.remove('hidden');
+                btnDat.className = 'flex-1 py-2 rounded-xl text-xs font-bold bg-cyan-500/20 border border-cyan-400/60 text-cyan-200 transition';
+                btnImp.className = 'flex-1 py-2 rounded-xl text-xs font-bold bg-slate-900/70 border border-slate-700 text-slate-400 hover:text-white transition';
+            }
+        }
+
+        // ==================== ALLE EVENT-LISTENER REGISTRIEREN ====================
+        function bindEvents() {
+            // Start & Login
+            document.getElementById('btn-start-guest').addEventListener('click', () => {
+                const val = document.getElementById('input-player-name').value.trim();
+                if (val) state.playerName = val;
+                startGameSession();
+            });
+            document.getElementById('btn-google-login-overlay').addEventListener('click', handleGoogleLogin);
+            document.getElementById('btn-auth-action').addEventListener('click', handleAuthButton);
+
+            // GPS & Test-Modus
+            document.getElementById('btn-toggle-gps').addEventListener('click', () => {
+                if (state.isLiveGPS) {
+                    stopLiveGPS();
+                    showToast('Live-GPS deaktiviert.', 'info');
+                } else {
+                    startLiveGPS(false);
+                }
+            });
+            document.getElementById('btn-toggle-test-move').addEventListener('click', () => {
+                state.testMoveMode = !state.testMoveMode;
+                updateHUD();
+                saveState();
+                showToast(
+                    state.testMoveMode
+                        ? 'Test-Modus AN: Klicke auf die Karte, um dich zu bewegen.'
+                        : 'Test-Modus AUS.',
+                    'info'
+                );
+            });
+
+            // Kartenstil
+            document.getElementById('btn-toggle-map-style').addEventListener('click', () => {
+                state.darkMap = !state.darkMap;
+                applyMapStyle();
+                saveState();
+            });
+
+            // Untere Leiste
+            document.getElementById('btn-center-player').addEventListener('click', () => {
+                if (map) map.setView([state.pos.lat, state.pos.lng], Math.max(map.getZoom(), 14), { animate: true });
+            });
+            document.getElementById('btn-open-upgrades').addEventListener('click', openUpgradesPanel);
+            document.getElementById('btn-open-alliance').addEventListener('click', openAlliancePanel);
+            document.getElementById('btn-open-leaderboard').addEventListener('click', openLeaderboardPanel);
+
+            // Modals schließen
+            document.getElementById('btn-close-panel').addEventListener('click', () => {
+                document.getElementById('panel-modal').classList.add('hidden');
+            });
+            document.getElementById('btn-close-battle').addEventListener('click', () => {
+                document.getElementById('battle-modal').classList.add('hidden');
+            });
+            document.getElementById('btn-retreat-battle').addEventListener('click', () => {
+                document.getElementById('battle-modal').classList.add('hidden');
+            });
+            document.getElementById('btn-execute-attack').addEventListener('click', executeAttack);
+
+            // Impressum & Datenschutz Overlay
+            document.getElementById('btn-open-legal-overlay').addEventListener('click', () => {
+                document.getElementById('legal-modal').classList.remove('hidden');
+            });
+            document.getElementById('btn-open-legal-hud').addEventListener('click', () => {
+                document.getElementById('legal-modal').classList.remove('hidden');
+            });
+            document.getElementById('btn-close-legal').addEventListener('click', () => {
+                document.getElementById('legal-modal').classList.add('hidden');
+            });
+            document.getElementById('tab-btn-impressum').addEventListener('click', () => switchLegalTab('impressum'));
+            document.getElementById('tab-btn-datenschutz').addEventListener('click', () => switchLegalTab('datenschutz'));
+
+            // PWA Install Buttons
+            document.getElementById('btn-install-pwa-overlay').addEventListener('click', handleInstallPWA);
+            document.getElementById('btn-install-pwa-hud').addEventListener('click', handleInstallPWA);
+        }
+
+        // ==================== BOOT ====================
+        window.addEventListener('DOMContentLoaded', () => {
+            loadState();
+            document.getElementById('input-player-name').value = state.playerName !== 'Kommandant' ? state.playerName : '';
+            initPWA();
+            bindEvents();
+            initFirebase();
+            updateHUD();
+        });
+    </script>
+</body>
+</html>
